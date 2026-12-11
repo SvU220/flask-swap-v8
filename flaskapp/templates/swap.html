@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Обмен частей картинки</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="page">
+  <h1>Обмен частей картинки</h1>
+  <p class="hint">Загрузите изображение, выберите, какие части поменять местами,
+    и введите код с картинки.</p>
+
+  <!-- ошибки проверки формы -->
+  {% if errors %}
+  <div class="errors">
+    {% for e in errors %}<p>{{ e }}</p>{% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- файл отправляется формой, поэтому enctype multipart/form-data -->
+  <form method="post" action="{{ url_for('swap') }}" enctype="multipart/form-data" class="card">
+    <label class="field">Изображение (png, jpg, bmp, gif)
+      <input type="file" name="upload" accept="image/*" required>
+    </label>
+
+    <fieldset class="field">
+      <legend>Что поменять местами</legend>
+      {% for key, text in modes.items() %}
+      <label class="radio">
+        <input type="radio" name="mode" value="{{ key }}" {% if key == mode %}checked{% endif %}>
+        {{ text }}
+      </label>
+      {% endfor %}
+    </fieldset>
+
+    <div class="field">
+      <span>Проверка, что вы не робот</span>
+      <div class="captcha">
+        <img id="captcha-img" src="{{ url_for('captcha_image') }}" alt="капча" width="200" height="70">
+        <!-- время в адресе, чтобы браузер не брал капчу из кэша -->
+        <button type="button" class="link"
+                onclick="document.getElementById('captcha-img').src='{{ url_for('captcha_image') }}?t='+Date.now()">
+          обновить</button>
+      </div>
+      <input type="text" name="captcha" placeholder="Код с картинки" autocomplete="off" required>
+    </div>
+
+    <button type="submit" class="btn">Обработать</button>
+  </form>
+
+  <!-- результат показываем только после обработки -->
+  {% if result %}
+  <div class="card">
+    <h2>Результат</h2>
+    <p>Размер: {{ result.size }} пикселей. Поменяны местами {{ result.mode_text }}.</p>
+    <div class="pair">
+      <figure>
+        <img src="{{ url_for('static', filename=result.orig) }}" alt="исходная">
+        <figcaption>Исходная картинка</figcaption>
+      </figure>
+      <figure>
+        <img src="{{ url_for('static', filename=result.res) }}" alt="результат">
+        <figcaption>После обмена частей</figcaption>
+      </figure>
+    </div>
+    <figure class="wide">
+      <img src="{{ url_for('static', filename=result.hist) }}" alt="гистограмма">
+      <figcaption>График распределения цветов исходной картинки</figcaption>
+    </figure>
+  </div>
+  {% endif %}
+</div>
+</body>
+</html>
