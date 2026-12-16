@@ -1,12 +1,15 @@
 import base64
+import hashlib
 import json
 import os
+import re
 import time
 import uuid
+from datetime import date
 from io import BytesIO
 
-from flask import (Flask, Response, render_template, request, session,
-                   redirect, url_for)
+from flask import (Flask, Response, make_response, render_template, request,
+                   session, redirect, url_for)
 from PIL import Image, UnidentifiedImageError
 
 # свои модули: капча и обработка картинки
@@ -19,6 +22,8 @@ RESULTS_DIR = os.path.join(BASE_DIR, "static", "results")
 ALLOWED_EXT = {"png", "jpg", "jpeg", "bmp", "gif"}
 # через сколько секунд удалять старые результаты
 RESULTS_TTL = int(os.environ.get("RESULTS_TTL", 3600))
+# персональный токен для проверки развернутого приложения
+VERIFY_TOKEN = "TUSUR-MITUS-20261215-894569F0"
 
 app = Flask(__name__)
 # секретный ключ нужен для подписи сессии, в ней лежит код капчи
@@ -145,6 +150,36 @@ def apiswap():
 def error_json(message, status):
     return Response(json.dumps({"error": message}, ensure_ascii=False),
                     status=status, mimetype="application/json")
+
+
+# канонический вид HTML: без отступов, пустых строк и повторных пробелов
+def normalize_html(html):
+    lines = [line.strip() for line in html.split("\n")]
+    lines = [line for line in lines if line]
+    lines = [re.sub(r"\s+", " ", line) for line in lines]
+    return "\n".join(lines)
+
+
+# страница верификации: токен, дата и хэш страницы в заголовке X-Verify-Hash
+@app.route("/verify")
+def verify():
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Verification</title>
+</head>
+<body>
+  <h1>Verification</h1>
+  <p>Token: {VERIFY_TOKEN}</p>
+  <p>Date: {date.today().isoformat()}</p>
+</body>
+</html>
+"""
+    resp = make_response(html)
+    resp.headers["X-Verify-Hash"] = hashlib.sha256(
+        normalize_html(html).encode("utf-8")).hexdigest()
+    return resp
 
 
 # слишком большой файл

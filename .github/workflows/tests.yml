@@ -1,0 +1,28 @@
+name: tests
+
+# запуск при каждом push в любую ветку
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      # код репозитория
+      - uses: actions/checkout@v6
+      # та же версия Python, что и на сервере
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Unit tests
+        working-directory: flaskapp
+        run: python -m pytest -v tests
+      # запуск через Gunicorn и проверка клиентом
+      - name: Smoke test
+        working-directory: flaskapp
+        run: bash st.sh

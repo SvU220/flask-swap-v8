@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import os
 import sys
 from io import BytesIO
@@ -116,3 +117,18 @@ def test_api(client):
 def test_api_errors(client):
     assert client.post("/apiswap", json={}).status_code == 400
     assert client.post("/apiswap", json={"imagebin": "abc", "mode": "zz"}).status_code == 400
+
+
+# отступы, пустые строки и повторные пробелы не влияют на канонический вид
+def test_normalize_html():
+    assert some_app.normalize_html("  <p>a   b</p>\n\n\t<p>c</p>  \n") == "<p>a b</p>\n<p>c</p>"
+
+
+# хэш в заголовке совпадает с хэшем тела ответа, как его считает проверяющий
+def test_verify(client):
+    r = client.get("/verify")
+    body = r.get_data(as_text=True)
+    expected = hashlib.sha256(some_app.normalize_html(body).encode("utf-8")).hexdigest()
+    assert r.status_code == 200
+    assert some_app.VERIFY_TOKEN in body
+    assert r.headers["X-Verify-Hash"] == expected

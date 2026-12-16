@@ -24,6 +24,18 @@ python3 -m pytest -q tests
 ./st.sh
 ```
 
+В GitHub Actions тесты запускаются при каждом push
+(файл .github/workflows/tests.yml).
+
+## Верификация
+
+```
+curl -i http://127.0.0.1:5000/verify
+```
+
+Страница содержит токен и дату, в заголовке X-Verify-Hash передается SHA-256
+от нормализованного HTML.
+
 ## Деплой на Heroku
 
 ```
