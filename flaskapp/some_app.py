@@ -23,7 +23,7 @@ ALLOWED_EXT = {"png", "jpg", "jpeg", "bmp", "gif"}
 # через сколько секунд удалять старые результаты
 RESULTS_TTL = int(os.environ.get("RESULTS_TTL", 3600))
 # персональный токен для проверки развернутого приложения
-VERIFY_TOKEN = "TUSUR-MITUS-20261215-894569F0"
+VERIFY_TOKEN = "TUSUR-MITUS-20261219-D1DCECB1"
 
 app = Flask(__name__)
 # секретный ключ нужен для подписи сессии, в ней лежит код капчи
@@ -44,6 +44,9 @@ def allowed_file(filename):
 def cleanup_old_results():
     now = time.time()
     for name in os.listdir(RESULTS_DIR):
+        # служебный .gitkeep не трогаем, иначе папка пропадет из репозитория
+        if name.startswith("."):
+            continue
         path = os.path.join(RESULTS_DIR, name)
         if os.path.isfile(path) and now - os.path.getmtime(path) > RESULTS_TTL:
             os.remove(path)
@@ -75,23 +78,27 @@ def swap():
 
     if request.method == "POST":
         upload = request.files.get("upload")
-        # код капчи одноразовый, поэтому сразу забираем его из сессии
-        if not captcha.check(request.form.get("captcha"), session.pop("captcha", None)):
-            errors.append("Неверно введен код с картинки. Попробуйте еще раз.")
-        # проверка файла
+        # сначала проверяем файл и режим
         if upload is None or upload.filename == "":
             errors.append("Выберите файл с изображением.")
         elif not allowed_file(upload.filename):
             errors.append("Допустимы только изображения: " + ", ".join(sorted(ALLOWED_EXT)) + ".")
-        # проверка выбранного режима
         if mode not in imgproc.MODES:
             errors.append("Выберите, какие части менять местами.")
+
+        # капча: код одноразовый, поэтому забираем его из сессии.
+        # Если раньше код был введен верно, но файл не подошел,
+        # в сессии лежит отметка captcha_ok и код повторно не спрашиваем
+        passed = session.pop("captcha_ok", False) or captcha.check(
+            request.form.get("captcha"), session.pop("captcha", None))
+        if not passed:
+            errors.append("Неверно введен код с картинки. Попробуйте еще раз.")
 
         if not errors:
             try:
                 img = Image.open(upload.stream)
                 img.load()
-            except (UnidentifiedImageError, OSError):
+            except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
                 errors.append("Не удалось прочитать файл как изображение.")
             else:
                 cleanup_old_results()
@@ -112,24 +119,36 @@ def swap():
                     "size": "%d x %d" % img.size,
                 }
 
+        # код введен верно, но обработать не удалось из-за файла или режима:
+        # запоминаем это, чтобы пользователь исправил только файл
+        if passed and errors:
+            session["captcha_ok"] = True
+
     return render_template("swap.html", errors=errors, result=result,
-                           mode=mode, modes=imgproc.MODES)
+                           mode=mode, modes=imgproc.MODES,
+                           captcha_ok=session.get("captcha_ok", False))
 
 
 # API: на входе картинка в base64 и режим, на выходе JSON
 @app.route("/apiswap", methods=["POST"])
 def apiswap():
     data = request.get_json(silent=True)
-    if not data or "imagebin" not in data:
-        return error_json("Ожидается JSON с полем imagebin", 400)
+    # тело должно быть JSON-объектом, а не списком, строкой или числом
+    if not isinstance(data, dict) or "imagebin" not in data:
+        return error_json("Ожидается JSON-объект с полем imagebin", 400)
+    imagebin = data["imagebin"]
+    # imagebin должен быть непустой строкой, иначе .encode() вызовет ошибку 500
+    if not isinstance(imagebin, str) or not imagebin:
+        return error_json("Поле imagebin должно быть строкой base64", 400)
     mode = data.get("mode", "lr")
-    if mode not in imgproc.MODES:
+    # проверка типа нужна, так как список или объект нельзя искать в словаре MODES
+    if not isinstance(mode, str) or mode not in imgproc.MODES:
         return error_json("mode должен быть lr или tb", 400)
     try:
-        raw = base64.b64decode(data["imagebin"].encode("utf-8"))
+        raw = base64.b64decode(imagebin.encode("utf-8"))
         img = Image.open(BytesIO(raw))
         img.load()
-    except (ValueError, UnidentifiedImageError, OSError):
+    except (ValueError, UnidentifiedImageError, OSError, Image.DecompressionBombError):
         return error_json("Не удалось декодировать изображение", 400)
 
     # результат обмена тоже кодируем в base64, гистограмму отдаем списками
@@ -186,7 +205,8 @@ def verify():
 @app.errorhandler(413)
 def too_large(_):
     return render_template("swap.html", errors=["Файл слишком большой."],
-                           result=None, mode="lr", modes=imgproc.MODES), 413
+                           result=None, mode="lr", modes=imgproc.MODES,
+                           captcha_ok=session.get("captcha_ok", False)), 413
 
 
 if __name__ == "__main__":

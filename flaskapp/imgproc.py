@@ -19,20 +19,21 @@ def to_rgb_array(img):
 
 
 # меняет местами половины картинки: lr - левую и правую, tb - верхнюю и нижнюю
+# при нечетной ширине (высоте) средний столбец (строка) остается на месте,
+# поэтому повторный обмен всегда возвращает исходную картинку
 def swap_halves(img, mode="lr"):
     if mode not in MODES:
         raise ValueError("Неизвестный режим: %s" % mode)
     arr = to_rgb_array(img)
-    if mode == "lr":
-        # середина по ширине, при нечетной ширине средний столбец уходит во вторую половину
-        mid = arr.shape[1] // 2
-        left, right = arr[:, :mid], arr[:, mid:]
-        result = np.concatenate([right, left], axis=1)
-    else:
-        # середина по высоте
-        mid = arr.shape[0] // 2
-        top, bottom = arr[:mid, :], arr[mid:, :]
-        result = np.concatenate([bottom, top], axis=0)
+    # для режима tb работаем с осью высоты, для lr - с осью ширины
+    axis = 1 if mode == "lr" else 0
+    size = arr.shape[axis]
+    half = size // 2
+    # первая половина, середина (пустая при четном размере) и вторая половина
+    first = np.take(arr, range(0, half), axis=axis)
+    middle = np.take(arr, range(half, size - half), axis=axis)
+    second = np.take(arr, range(size - half, size), axis=axis)
+    result = np.concatenate([second, middle, first], axis=axis)
     return Image.fromarray(result)
 
 

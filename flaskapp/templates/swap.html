@@ -37,6 +37,10 @@
 
     <div class="field">
       <span>Проверка, что вы не робот</span>
+      {% if captcha_ok %}
+      <!-- код уже был введен верно, повторно капчу не показываем -->
+      <p class="hint">Код с картинки уже введен верно, исправьте только файл или режим.</p>
+      {% else %}
       <div class="captcha">
         <img id="captcha-img" src="{{ url_for('captcha_image') }}" alt="капча" width="200" height="70">
         <!-- время в адресе, чтобы браузер не брал капчу из кэша -->
@@ -45,6 +49,7 @@
           обновить</button>
       </div>
       <input type="text" name="captcha" placeholder="Код с картинки" autocomplete="off" required>
+      {% endif %}
     </div>
 
     <button type="submit" class="btn">Обработать</button>

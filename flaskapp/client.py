@@ -28,6 +28,7 @@ def main():
     path = os.path.join(os.path.dirname(__file__), "static", "sample.png")
     with open(path, "rb") as fh:
         b64 = base64.b64encode(fh.read()).decode("utf-8")
+    src = Image.open(path)
     for mode in ("lr", "tb"):
         r = requests.post(URL + "/apiswap", json={"imagebin": b64, "mode": mode}, timeout=30)
         print("POST /apiswap mode=%s ->" % mode, r.status_code)
@@ -35,9 +36,38 @@ def main():
             sys.exit(1)
         data = r.json()
         img = Image.open(BytesIO(base64.b64decode(data["image"])))
-        print("  size:", img.size, "pixels in histogram R:", sum(data["histogram"]["r"]))
-        if img.size != (data["width"], data["height"]):
+        total = sum(data["histogram"]["r"])
+        print("  size:", img.size, "pixels in histogram R:", total,
+              "expected:", src.size[0] * src.size[1])
+        # размер не меняется, гистограмма учитывает каждый пиксель
+        if img.size != src.size or img.size != (data["width"], data["height"]):
             sys.exit(1)
+        if total != src.size[0] * src.size[1]:
+            sys.exit(1)
+
+    # двойной обмен картинки нечетного размера возвращает исходник
+    odd = Image.new("RGB", (101, 75))
+    odd.putdata([(x % 256, y % 256, (x * y) % 256) for y in range(75) for x in range(101)])
+    for mode in ("lr", "tb"):
+        img = odd
+        for _ in range(2):
+            buf = BytesIO()
+            img.save(buf, format="PNG")
+            r = requests.post(URL + "/apiswap", timeout=30, json={
+                "imagebin": base64.b64encode(buf.getvalue()).decode("utf-8"), "mode": mode})
+            if not r.ok:
+                sys.exit(1)
+            img = Image.open(BytesIO(base64.b64decode(r.json()["image"]))).convert("RGB")
+        same = img.tobytes() == odd.tobytes()
+        print("double swap %s 101x75 -> original: %s" % (mode, same))
+        if not same:
+            sys.exit(1)
+
+    # неверный тип поля imagebin: сервер отвечает 400, а не 500
+    r = requests.post(URL + "/apiswap", json={"imagebin": 123}, timeout=10)
+    print("POST /apiswap imagebin=123 ->", r.status_code)
+    if r.status_code != 400:
+        sys.exit(1)
     print("client: OK")
 
 

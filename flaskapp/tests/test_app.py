@@ -23,31 +23,37 @@ def make_img(w, h):
     return Image.fromarray(arr)
 
 
-# обмен левой и правой части при четной и нечетной ширине
+# обмен левой и правой части при четной и нечетной ширине:
+# половины меняются местами, средний столбец при нечетной ширине остается на месте
 @pytest.mark.parametrize("w,h", [(4, 3), (5, 3), (7, 6)])
 def test_swap_lr(w, h):
     src = np.asarray(make_img(w, h))
     res = np.asarray(imgproc.swap_halves(make_img(w, h), "lr"))
-    mid = w // 2
+    half = w // 2
     assert res.shape == src.shape
-    assert (res[:, :w - mid] == src[:, mid:]).all()
-    assert (res[:, w - mid:] == src[:, :mid]).all()
+    assert (res[:, :half] == src[:, w - half:]).all()
+    assert (res[:, w - half:] == src[:, :half]).all()
+    assert (res[:, half:w - half] == src[:, half:w - half]).all()
 
 
-# обмен верхней и нижней части
+# обмен верхней и нижней части при четной и нечетной высоте
 @pytest.mark.parametrize("w,h", [(4, 4), (3, 5)])
 def test_swap_tb(w, h):
     src = np.asarray(make_img(w, h))
     res = np.asarray(imgproc.swap_halves(make_img(w, h), "tb"))
-    mid = h // 2
-    assert (res[:h - mid] == src[mid:]).all()
-    assert (res[h - mid:] == src[:mid]).all()
+    half = h // 2
+    assert res.shape == src.shape
+    assert (res[:half] == src[h - half:]).all()
+    assert (res[h - half:] == src[:half]).all()
+    assert (res[half:h - half] == src[half:h - half]).all()
 
 
-# двойной обмен возвращает исходную картинку
-def test_double_swap_returns_original():
-    img = make_img(8, 6)
-    twice = imgproc.swap_halves(imgproc.swap_halves(img, "lr"), "lr")
+# двойной обмен возвращает исходную картинку при любых размерах, в т.ч. нечетных
+@pytest.mark.parametrize("mode", ["lr", "tb"])
+@pytest.mark.parametrize("w,h", [(8, 6), (5, 3), (7, 7), (1, 1)])
+def test_double_swap_returns_original(w, h, mode):
+    img = make_img(w, h)
+    twice = imgproc.swap_halves(imgproc.swap_halves(img, mode), mode)
     assert (np.asarray(twice) == np.asarray(img)).all()
 
 
@@ -102,6 +108,36 @@ def test_good_captcha(client):
     assert "Результат" in text and "верхняя и нижняя" in text
 
 
+# правильный код капчи, но нет файла: капча не сгорает, повторно ее не спрашивают
+def test_captcha_kept_after_file_error(client):
+    client.get("/captcha.png")
+    with client.session_transaction() as sess:
+        code = sess["captcha"]
+    r = client.post("/swap", data={"mode": "lr", "captcha": code},
+                    content_type="multipart/form-data")
+    text = r.get_data(as_text=True)
+    assert "Выберите файл" in text and "Неверно введен код" not in text
+    assert "уже введен верно" in text
+    # второй запрос без кода капчи, но с файлом обрабатывается
+    with open(SAMPLE, "rb") as fh:
+        r = client.post("/swap", data={"mode": "lr", "upload": (fh, "sample.png")},
+                        content_type="multipart/form-data")
+    assert "Результат" in r.get_data(as_text=True)
+    # отметка одноразовая: после обработки ее в сессии нет
+    with client.session_transaction() as sess:
+        assert "captcha_ok" not in sess
+
+
+# неверная капча и неверный файл: выводятся обе ошибки
+def test_wrong_captcha_and_bad_file(client):
+    client.get("/captcha.png")
+    r = client.post("/swap", data={"mode": "lr", "captcha": "WRONG",
+                                   "upload": (BytesIO(b"text"), "a.txt")},
+                    content_type="multipart/form-data")
+    text = r.get_data(as_text=True)
+    assert "Неверно введен код" in text and "Допустимы только" in text
+
+
 # API возвращает картинку того же размера и гистограмму
 def test_api(client):
     with open(SAMPLE, "rb") as fh:
@@ -114,9 +150,24 @@ def test_api(client):
     assert len(data["histogram"]["g"]) == 256
 
 
-def test_api_errors(client):
-    assert client.post("/apiswap", json={}).status_code == 400
-    assert client.post("/apiswap", json={"imagebin": "abc", "mode": "zz"}).status_code == 400
+# некорректные запросы к API дают ответ 400, а не 500
+@pytest.mark.parametrize("body", [
+    {},
+    [],
+    "строка",
+    {"imagebin": "abc", "mode": "zz"},
+    {"imagebin": 123},
+    {"imagebin": {"a": 1}},
+    {"imagebin": ["abc"]},
+    {"imagebin": None},
+    {"imagebin": ""},
+    {"imagebin": "abc", "mode": ["lr"]},
+    {"imagebin": "не base64"},
+])
+def test_api_errors(client, body):
+    r = client.post("/apiswap", json=body)
+    assert r.status_code == 400
+    assert "error" in r.get_json()
 
 
 # отступы, пустые строки и повторные пробелы не влияют на канонический вид
